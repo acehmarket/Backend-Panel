@@ -1,0 +1,488 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Non-sensitive public editorial author profile stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Public display name."
+        },
+        "roleId": {
+          "type": "string",
+          "enum": ["super_admin", "managing_editor", "senior_journalist", "contributor", "subscriber"],
+          "description": "Assigned RBAC role identifier."
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Editorial desk or department."
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Short editorial biography."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Avatar image path or HTTPS URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "roleId", "createdAt", "updatedAt"]
+    },
+    "UserPrivatePII": {
+      "title": "UserPrivatePII",
+      "description": "AES-256-GCM encrypted sensitive PII fields isolated from public user documents.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase UID."
+        },
+        "encryptedEmail": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "AES-256-GCM encrypted email payload."
+        },
+        "encryptedPhone": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "AES-256-GCM encrypted phone number payload."
+        },
+        "encryptedAddress": {
+          "type": "string",
+          "maxLength": 1024,
+          "description": "AES-256-GCM encrypted residential address payload."
+        },
+        "encryptedNationalId": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "AES-256-GCM encrypted national/press credential payload."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["ownerId", "encryptedEmail", "updatedAt"]
+    },
+    "Role": {
+      "title": "Role",
+      "description": "RBAC role definition and granular permission matrix.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Human-readable role title."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Role responsibility summary."
+        },
+        "permissions": {
+          "type": "array",
+          "description": "Bounded list of granted RBAC permission keys (max 20)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["name", "description", "permissions", "updatedAt"]
+    },
+    "Article": {
+      "title": "Article",
+      "description": "Editorial news article or blogpost published through the CMS editor.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Author UID."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Display name of the author."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200,
+          "description": "Headline of the article."
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 220,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "URL-safe slug."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Editorial rubric name."
+        },
+        "categorySlug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "URL-safe rubric slug."
+        },
+        "excerpt": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Summary lead."
+        },
+        "body": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 30000,
+          "description": "Sanitized HTML article content."
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Cover asset path."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded list of editorial topic tags (max 10)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "review", "published", "archived"],
+          "description": "Editorial workflow state."
+        },
+        "views": {
+          "type": "number",
+          "description": "Article read counter."
+        },
+        "readTimeMin": {
+          "type": "number",
+          "description": "Estimated read time in minutes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last modification timestamp."
+        }
+      },
+      "required": ["authorId", "authorName", "title", "slug", "category", "body", "status", "createdAt", "updatedAt"]
+    },
+    "GalleryAsset": {
+      "title": "GalleryAsset",
+      "description": "Editorial photography and visual asset metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Uploader UID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Asset caption."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Editorial", "Newsroom", "Portraits", "Events"],
+          "description": "Asset classification."
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Asset URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Upload timestamp."
+        }
+      },
+      "required": ["ownerId", "title", "category", "imageUrl", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Real-time notification record synced from WebSocket events.",
+      "type": "object",
+      "properties": {
+        "recipientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Target user UID."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["article", "user", "security", "chat", "mail"],
+          "description": "Notification category."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Notification title."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 300,
+          "description": "Notification detail text."
+        },
+        "read": {
+          "type": "boolean",
+          "description": "Read status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp."
+        }
+      },
+      "required": ["recipientId", "type", "title", "message", "read", "createdAt"]
+    },
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "Trusted administrator lookup entry for RBAC checks.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 180,
+          "description": "Verified administrator email."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Grant timestamp."
+        }
+      },
+      "required": ["email", "createdAt"]
+    },
+    "SiteHeaderConfig": {
+      "title": "SiteHeaderConfig",
+      "description": "Frontend head integration settings for Google Search Console, Google Analytics, and Google AdSense.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean", "description": "Master toggle for frontend <head> tag injection." },
+        "gscVerificationToken": { "type": "string", "maxLength": 128, "description": "Google Search Console verification token." },
+        "gaMeasurementId": { "type": "string", "maxLength": 32, "description": "Google Analytics Measurement ID." },
+        "adsenseClientId": { "type": "string", "maxLength": 32, "description": "Google AdSense publisher ID (ca-pub-...)." },
+        "customMetaTags": { "type": "array", "description": "Sanitized verification meta tags (max 10)." },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 100, "description": "Administrator display name." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["enabled", "gscVerificationToken", "gaMeasurementId", "adsenseClientId", "customMetaTags", "updatedBy", "updatedAt"]
+    },
+    "AdSlot": {
+      "title": "AdSlot",
+      "description": "Display ad slot supporting size-based AdSense HTML snippets or manual banner images.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "formatType": { "type": "string", "enum": ["html_size", "manual_image"] },
+        "placement": { "type": "string", "enum": ["header_banner", "sidebar_rect", "in_article", "footer_banner"] },
+        "sizePreset": { "type": "string", "enum": ["728x90", "300x250", "336x280", "160x600", "320x100", "970x250", "responsive", "custom"] },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "responsive": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "adsenseClientId": { "type": "string", "maxLength": 32 },
+        "adsenseSlotId": { "type": "string", "maxLength": 32 },
+        "adsenseFormat": { "type": "string", "maxLength": 20 },
+        "fullWidthResponsive": { "type": "boolean" },
+        "sanitizedHtmlSnippet": { "type": "string", "maxLength": 600 },
+        "imageUrl": { "type": "string", "maxLength": 300 },
+        "targetUrl": { "type": "string", "maxLength": 500 },
+        "altText": { "type": "string", "maxLength": 140 },
+        "sponsorLabel": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "formatType", "placement", "sizePreset", "width", "height", "responsive", "active", "createdAt", "updatedAt"]
+    },
+    "RubricCategory": {
+      "title": "RubricCategory",
+      "description": "Editorial rubric category with configurable URL slug.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 100, "pattern": "^[a-z0-9\\-]+$" },
+        "description": { "type": "string", "maxLength": 240 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "isActive", "createdAt", "updatedAt"]
+    },
+    "StaticPage": {
+      "title": "StaticPage",
+      "description": "Static CMS editorial or legal page with custom URL slug.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 100, "pattern": "^[a-z0-9\\-]+$" },
+        "metaDescription": { "type": "string", "maxLength": 320 },
+        "body": { "type": "string", "minLength": 10, "maxLength": 30000 },
+        "template": { "type": "string", "enum": ["standard", "editorial_info", "legal"] },
+        "showInMenu": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "title", "slug", "body", "template", "showInMenu", "status", "createdAt", "updatedAt"]
+    },
+    "SiteGeneralProfile": {
+      "title": "SiteGeneralProfile",
+      "description": "Frontend media identity (icon, logo, media name, tagline), header/page menus, contact address, and social media links.",
+      "type": "object",
+      "properties": {
+        "branding": { "type": "object", "description": "Media name, tagline, logoUrl, and iconUrl." },
+        "headerMenu": { "type": "array", "description": "Bounded navigation items for the site header (max 15)." },
+        "pageMenu": { "type": "array", "description": "Bounded navigation items for static pages menu (max 20)." },
+        "contact": { "type": "object", "description": "Editorial address, city, phone, WhatsApp, and contact emails." },
+        "socialMedia": { "type": "array", "description": "Bounded list of social media platform links (max 12)." },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["branding", "headerMenu", "pageMenu", "contact", "socialMedia", "updatedBy", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time newsroom channel chat message.",
+      "type": "object",
+      "properties": {
+        "channel": { "type": "string", "enum": ["breaking-news", "investigative", "tech-desk", "culture"] },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "senderRole": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["channel", "senderId", "senderName", "senderRole", "content", "createdAt"]
+    },
+    "MailMessage": {
+      "title": "MailMessage",
+      "description": "Editorial correspondence message.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "folder": { "type": "string", "enum": ["inbox", "sent", "archive"] },
+        "fromName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "fromEmail": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "toEmail": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 5000 },
+        "unread": { "type": "boolean" },
+        "priority": { "type": "string", "enum": ["normal", "urgent"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "folder", "fromName", "fromEmail", "toEmail", "subject", "body", "unread", "priority", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public editorial profiles indexed by UID."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivatePII" },
+      "description": "Isolated encrypted PII records accessible strictly by owner or admin."
+    },
+    "/roles/{roleId}": {
+      "schema": { "$ref": "#/entities/Role" },
+      "description": "RBAC role definitions managed by admins."
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/Article" },
+      "description": "News articles and blogposts."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/RubricCategory" },
+      "description": "Rubric categories and custom URL slugs."
+    },
+    "/pages/{pageId}": {
+      "schema": { "$ref": "#/entities/StaticPage" },
+      "description": "Static editorial and informational pages."
+    },
+    "/gallery/{assetId}": {
+      "schema": { "$ref": "#/entities/GalleryAsset" },
+      "description": "Editorial gallery asset records."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User notifications."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminEntry" },
+      "description": "Admin role membership lookup collection."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteHeaderConfig" },
+      "description": "Frontend GSC, GA, and AdSense header configuration."
+    },
+    "/siteProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/SiteGeneralProfile" },
+      "description": "Media identity, navigation menus, contact address, and social media settings."
+    },
+    "/adSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/AdSlot" },
+      "description": "Configured AdSense size-based and manual display image ad slots."
+    },
+    "/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Newsroom channel chat messages."
+    },
+    "/mailMessages/{mailId}": {
+      "schema": { "$ref": "#/entities/MailMessage" },
+      "description": "Editorial inbox and sent correspondence."
+    }
+  }
+}

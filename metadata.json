@@ -1,0 +1,6 @@
+{
+  "name": "Haze Editorial",
+  "description": "Enterprise user management, RBAC, and digital newsroom publishing platform with JWT authentication, AES-256-GCM data encryption, Swagger REST API, and real-time WebSocket notifications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
