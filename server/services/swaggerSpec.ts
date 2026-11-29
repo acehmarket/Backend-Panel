@@ -526,5 +526,23 @@ export const swaggerDocument = {
         responses: { '200': { description: 'Ad slot deleted' } },
       },
     },
+    '/system/cache-stats': {
+      get: {
+        tags: ['Settings'],
+        summary: 'Inspect server cache buckets, hit/miss telemetry, cache epoch, and uploads storage totals',
+        responses: { '200': { description: 'Server cache & uploads statistics' } },
+      },
+    },
+    '/system/clear-cache': {
+      post: {
+        tags: ['Settings'],
+        summary: 'Clear server API/SQL caches by scope, increment cache epoch, and broadcast WebSocket invalidation (requires settings:manage)',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          '200': { description: 'Cache cleared and WebSocket invalidation emitted' },
+          '403': { description: 'Insufficient RBAC permission (settings:manage required)' },
+        },
+      },
+    },
   },
 };

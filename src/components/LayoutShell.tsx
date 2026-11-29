@@ -2,12 +2,14 @@ import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
   Bell,
+  BookMarked,
   BookOpen,
   CheckCheck,
   Code2,
   FileEdit,
   FileText,
   Globe,
+  HardDrive,
   Image,
   KeyRound,
   LayoutDashboard,
@@ -23,11 +25,13 @@ import {
   SlidersHorizontal,
   Sun,
   Table2,
+  Trash2,
   User,
   Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { clearBrowserCaches } from '../lib/cacheManager';
 import type { RoutePath } from '../types/editorial';
 import { AuthGateCard } from './AuthGateCard';
 
@@ -80,11 +84,15 @@ const NAV_GROUPS: NavGroup[] = [
       { path: '/settings/password', label: 'Password', icon: KeyRound },
       { path: '/settings/header', label: 'Header SEO', icon: Globe },
       { path: '/settings/general', label: 'Identitas & Menu', icon: SlidersHorizontal },
+      { path: '/settings/cache', label: 'Cache & Kompresi', icon: HardDrive },
     ],
   },
   {
     label: 'Developer',
-    items: [{ path: '/docs', label: 'API Docs', icon: BookOpen }],
+    items: [
+      { path: '/guide', label: 'Panduan & SQL', icon: BookMarked },
+      { path: '/docs', label: 'API Docs', icon: BookOpen },
+    ],
   },
 ];
 
@@ -105,6 +113,8 @@ const ROUTE_BREADCRUMBS: Record<RoutePath, string> = {
   '/settings/password': 'Settings / Password',
   '/settings/header': 'Settings / Header SEO & Tracking',
   '/settings/general': 'Settings / Identitas, Menu & Kontak',
+  '/settings/cache': 'Settings / Cache & Kompresi Media',
+  '/guide': 'Developer / Laman Panduan & Seed SQL',
   '/docs': 'Developer / Swagger API Docs',
 };
 
@@ -137,15 +147,38 @@ export function LayoutShell({
     resendVerificationEmail,
     reloadFirebaseAuthUser,
     logout,
+    hasPermission,
+    clearAllAppCache,
   } = useAuth();
   const [resendingEmail, setResendingEmail] = useState(false);
   const [verifyNotice, setVerifyNotice] = useState('');
+  const [quickClearing, setQuickClearing] = useState(false);
+  const [quickClearedDone, setQuickClearedDone] = useState(false);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+
+  const handleQuickClearCache = async () => {
+    if (quickClearing) return;
+    setQuickClearing(true);
+    try {
+      if (user && hasPermission('settings:manage')) {
+        await clearAllAppCache(['all']);
+      } else {
+        await clearBrowserCaches(['all']);
+        handleSelectRoute('/settings/cache');
+      }
+      setQuickClearedDone(true);
+      window.setTimeout(() => setQuickClearedDone(false), 2500);
+    } catch {
+      handleSelectRoute('/settings/cache');
+    } finally {
+      setQuickClearing(false);
+    }
+  };
 
   const filteredNavItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -311,11 +344,33 @@ export function LayoutShell({
 
             <button
               type="button"
+              onClick={() => handleSelectRoute('/guide')}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+            >
+              <BookMarked className="w-3.5 h-3.5" />
+              <span>Panduan</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => handleSelectRoute('/docs')}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
               <BookOpen className="w-3.5 h-3.5" />
               <span>Swagger Docs</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleQuickClearCache()}
+              disabled={quickClearing}
+              title="Bersihkan cache sistem & browser"
+              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              <Trash2 className="w-3.5 h-3.5 text-emerald-600" />
+              <span>
+                {quickClearing ? 'Membersihkan...' : quickClearedDone ? 'Cache Bersih' : 'Clear Cache'}
+              </span>
             </button>
 
             <button

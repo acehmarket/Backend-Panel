@@ -17,7 +17,9 @@ import {
   saveCategoryToFirestore,
 } from '../lib/firestoreStore';
 import { normalizeTagInput } from '../lib/sanitizeClientHtml';
-import type { ArticleDto, CategoryDto, GalleryItemDto } from '../types/editorial';
+import { compressImageBeforeUpload } from '../lib/imageCompressor';
+import { formatBytes } from '../lib/imageCompressionUtils';
+import type { ArticleDto, CategoryDto, GalleryItemDto, ImageCompressionStats } from '../types/editorial';
 
 const SUGGESTED_TAGS = [
   'breaking-news',
@@ -47,21 +49,6 @@ const ALLOWED_UPLOAD_MIMES = new Set([
   'image/webp',
   'image/gif',
 ]);
-
-function readFileAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result);
-      } else {
-        reject(new Error('Gagal membaca data gambar.'));
-      }
-    };
-    reader.onerror = () => reject(new Error('Gagal membaca file gambar dari perangkat.'));
-    reader.readAsDataURL(file);
-  });
-}
 
 export function EditorPage() {
   const {
@@ -300,6 +287,8 @@ export function EditorPage() {
     setTags((prev) => prev.filter((t) => t !== tagToRemove));
   }
 
+  const [lastCompression, setLastCompression] = useState<ImageCompressionStats | null>(null);
+
   async function uploadImageAsset(file: File): Promise<string | null> {
     if (!firebaseUser) {
       setAuthModalOpen(true);
@@ -310,8 +299,8 @@ export function EditorPage() {
       setError('Format gambar tidak didukung. Pilih file JPEG, PNG, WEBP, atau GIF.');
       return null;
     }
-    if (file.size > MAX_FEATURE_IMAGE_BYTES) {
-      setError('Ukuran gambar maksimal 5 MB.');
+    if (file.size > MAX_FEATURE_IMAGE_BYTES * 2) {
+      setError('Ukuran gambar sumber maksimal 10 MB sebelum kompresi.');
       return null;
     }
 
@@ -321,19 +310,26 @@ export function EditorPage() {
       return null;
     }
 
-    const dataBase64 = await readFileAsBase64(file);
+    const compressed = await compressImageBeforeUpload(file);
+    if (compressed.blob.size > MAX_FEATURE_IMAGE_BYTES) {
+      setError('Ukuran gambar setelah kompresi masih melebihi 5 MB.');
+      return null;
+    }
+    setLastCompression(compressed.stats);
+
     const res = await apiRequest<{ url: string; item: GalleryItemDto }>('/uploads/feature-image', {
       method: 'POST',
       token: bearerToken,
       body: {
-        filename: file.name,
-        mimeType: file.type,
-        dataBase64,
+        filename: compressed.filename,
+        mimeType: compressed.mimeType,
+        dataBase64: compressed.dataBase64,
+        compression: compressed.stats,
       },
     });
     if (firebaseUser.emailVerified) {
       const firestoreItem = await addGalleryItemToFirestore({
-        title: file.name.replace(/\.[^.]+$/, '') || 'Gambar Editorial',
+        title: compressed.filename.replace(/\.[^.]+$/, '') || 'Gambar Editorial',
         category: 'Editorial',
         imageUrl: res.url,
       }).catch(() => res.item);
@@ -356,7 +352,7 @@ export function EditorPage() {
       const uploadedUrl = await uploadImageAsset(file);
       if (uploadedUrl) {
         setCoverImage(uploadedUrl);
-        setNotice(`Feature image "${file.name}" berhasil diunggah dan dipilih sebagai sampul artikel.`);
+        setNotice(`Feature image "${file.name}" berhasil dikompres otomatis & diunggah sebagai sampul artikel.`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengunggah feature image.');
@@ -810,6 +806,13 @@ export function EditorPage() {
                     <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
                       Sumber aktif: {coverImage}
                     </p>
+                    {lastCompression && (
+                      <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                        {lastCompression.wasCompressed
+                          ? `Kompresi otomatis: ${formatBytes(lastCompression.originalBytes)} → ${formatBytes(lastCompression.compressedBytes)} (hemat ${lastCompression.savedPercent}%, ${lastCompression.width}×${lastCompression.height})`
+                          : `File sudah optimal (${formatBytes(lastCompression.compressedBytes)}).`}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>

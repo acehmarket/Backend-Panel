@@ -8,6 +8,7 @@
 5. **Temporal Integrity**: `createdAt` and `updatedAt` must equal `request.time`, and `createdAt` is immutable on update.
 6. **Path Variable Hardening**: Every single-document target checks `isValidId(id)` (`^[a-zA-Z0-9_\\-]+$`, length <= 128).
 7. **Secure List Queries**: `allow list` never grants blanket reads to signed-in users; every `allow list` checks `resource.data` ownership/visibility or `isAdmin()`.
+8. **Guide Governance**: `/guides/{guideId}` is readable publicly only when `isPublished == true` (or by its author/admin), and writable strictly by verified admins with validated slugs, categories, and server timestamps.
 
 ## 2. Dirty Dozen Attack Payloads (Must Return PERMISSION_DENIED)
 1. **Shadow Field Injection on User Create**: `{ uid: "u1", displayName: "Eve", roleId: "contributor", isAdmin: true, createdAt: serverTime, updatedAt: serverTime }`

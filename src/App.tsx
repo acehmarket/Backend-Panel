@@ -9,10 +9,12 @@ import { LayoutShell } from './components/LayoutShell';
 import { AuthProvider } from './context/AuthContext';
 import { AdsManagerPage } from './pages/AdsManagerPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { CacheMediaSettingsPage } from './pages/CacheMediaSettingsPage';
 import { ChatPage } from './pages/ChatPage';
 import { DashboardOverviewPage } from './pages/DashboardOverviewPage';
 import { EditorPage } from './pages/EditorPage';
 import { GalleryPage } from './pages/GalleryPage';
+import { GuidePage } from './pages/GuidePage';
 import { HeaderSettingsPage } from './pages/HeaderSettingsPage';
 import { MailPage } from './pages/MailPage';
 import { PasswordSettingsPage } from './pages/PasswordSettingsPage';
@@ -42,7 +44,9 @@ const VALID_ROUTES = new Set<RoutePath>([
   '/settings/password',
   '/settings/header',
   '/settings/general',
+  '/settings/cache',
   '/profile/gallery',
+  '/guide',
   '/docs',
 ]);
 
@@ -103,7 +107,9 @@ function AppRouter() {
       {route === '/settings/password' && <PasswordSettingsPage />}
       {route === '/settings/header' && <HeaderSettingsPage onNavigate={navigate} />}
       {route === '/settings/general' && <SiteSettingsPage onNavigate={navigate} />}
+      {route === '/settings/cache' && <CacheMediaSettingsPage />}
       {route === '/profile/gallery' && <GalleryPage />}
+      {route === '/guide' && <GuidePage />}
       {route === '/docs' && <SwaggerDocsPage />}
     </LayoutShell>
   );

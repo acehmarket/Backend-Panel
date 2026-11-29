@@ -24,6 +24,8 @@ import {
   maskPhone,
 } from './clientCrypto';
 import { normalizeTagInput, sanitizeClientHtml } from './sanitizeClientHtml';
+import { apiRequest } from './apiClient';
+import { DEFAULT_GUIDES } from './databaseCatalog';
 import type {
   AdSlotDto,
   AnalyticsSummaryDto,
@@ -32,6 +34,7 @@ import type {
   ChatMessageDto,
   DecryptedPiiDto,
   GalleryItemDto,
+  GuideDto,
   MailMessageDto,
   NotificationDto,
   RoleDto,
@@ -1012,6 +1015,184 @@ export async function deleteStaticPageFromFirestore(id: string): Promise<void> {
 }
 
 // ==========================================
+// GUIDES (LAMAN PANDUAN)
+// ==========================================
+
+function mapGuideDoc(id: string, data: Record<string, unknown>): GuideDto {
+  const allowedCats: GuideDto['category'][] = ['editorial', 'database', 'security', 'seo_ads', 'api'];
+  const rawCat = String(data.category ?? 'editorial') as GuideDto['category'];
+  return {
+    id,
+    slug: String(data.slug ?? id),
+    title: String(data.title ?? ''),
+    category: allowedCats.includes(rawCat) ? rawCat : 'editorial',
+    summary: String(data.summary ?? ''),
+    body: String(data.body ?? ''),
+    targetRole: String(data.targetRole ?? 'all'),
+    sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : 99,
+    isPublished: Boolean(data.isPublished ?? true),
+    authorId: String(data.authorId ?? ''),
+    authorName: String(data.authorName ?? 'Redaksi'),
+    createdAt: tsToIso(data.createdAt),
+    updatedAt: tsToIso(data.updatedAt),
+  };
+}
+
+export async function fetchGuidesFromFirestore(): Promise<GuideDto[]> {
+  const fbUser = auth.currentUser;
+  try {
+    if (fbUser && fbUser.emailVerified && isBootstrapAdminEmail(fbUser.email)) {
+      const snap = await getDocs(collection(db, 'guides'));
+      if (!snap.empty) {
+        return snap.docs
+          .map((d) => mapGuideDoc(d.id, d.data()))
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+      }
+    } else {
+      const pubSnap = await getDocs(query(collection(db, 'guides'), where('isPublished', '==', true)));
+      const byId = new Map<string, GuideDto>();
+      pubSnap.docs.forEach((d) => byId.set(d.id, mapGuideDoc(d.id, d.data())));
+      if (fbUser && fbUser.emailVerified) {
+        const mineSnap = await getDocs(
+          query(collection(db, 'guides'), where('authorId', '==', fbUser.uid)),
+        ).catch(() => null);
+        mineSnap?.docs.forEach((d) => byId.set(d.id, mapGuideDoc(d.id, d.data())));
+      }
+      if (byId.size > 0) {
+        return Array.from(byId.values()).sort((a, b) => a.sortOrder - b.sortOrder);
+      }
+    }
+  } catch {
+    // Fallback to backend guide store when remote Firestore /guides rules are not published yet
+  }
+
+  try {
+    const res = await apiRequest<{ guides: GuideDto[] }>('/guides');
+    if (Array.isArray(res.guides) && res.guides.length > 0) {
+      return [...res.guides].sort((a, b) => a.sortOrder - b.sortOrder);
+    }
+  } catch {
+    // Static catalog fallback
+  }
+  return DEFAULT_GUIDES;
+}
+
+export async function saveGuideToFirestore(
+  editingId: string | null,
+  input: {
+    title: string;
+    slug: string;
+    category: GuideDto['category'];
+    summary: string;
+    body: string;
+    targetRole: string;
+    sortOrder: number;
+    isPublished: boolean;
+  },
+): Promise<GuideDto> {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !fbUser.emailVerified) {
+    throw new Error('Autentikasi Firebase terverifikasi diperlukan untuk menyimpan panduan.');
+  }
+
+  const guideId = editingId || `guide_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+  const cleanTitle = input.title.trim().slice(0, 160);
+  const cleanSlug = slugifyText(input.slug || cleanTitle, 'panduan').slice(0, 120);
+  const cleanBody = sanitizeClientHtml(input.body).slice(0, 30000);
+  if (cleanBody.length < 10) {
+    throw new Error('Isi panduan minimal 10 karakter.');
+  }
+  const cleanSummary = input.summary.trim().slice(0, 320);
+  const cleanTargetRole = input.targetRole.trim().slice(0, 60) || 'all';
+  const cleanSortOrder = Math.min(1000, Math.max(0, Math.round(Number(input.sortOrder) || 0)));
+
+  try {
+    if (editingId) {
+      await updateDoc(doc(db, 'guides', guideId), {
+        slug: cleanSlug,
+        title: cleanTitle,
+        category: input.category,
+        summary: cleanSummary,
+        body: cleanBody,
+        targetRole: cleanTargetRole,
+        sortOrder: cleanSortOrder,
+        isPublished: Boolean(input.isPublished),
+        updatedAt: serverTimestamp(),
+      });
+      const updated = await getDoc(doc(db, 'guides', guideId));
+      return mapGuideDoc(guideId, updated.data() ?? {});
+    }
+
+    const authorName = (fbUser.displayName || fbUser.email?.split('@')[0] || 'Redaksi').slice(0, 100);
+    await setDoc(doc(db, 'guides', guideId), {
+      authorId: fbUser.uid,
+      authorName: authorName.length >= 2 ? authorName : `${authorName} `,
+      slug: cleanSlug,
+      title: cleanTitle,
+      category: input.category,
+      summary: cleanSummary,
+      body: cleanBody,
+      targetRole: cleanTargetRole,
+      sortOrder: cleanSortOrder,
+      isPublished: Boolean(input.isPublished),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const created = await getDoc(doc(db, 'guides', guideId));
+    return mapGuideDoc(guideId, created.data() ?? {});
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (code === 'permission-denied') {
+      const token = await fbUser.getIdToken();
+      const payload = {
+        title: cleanTitle,
+        slug: cleanSlug,
+        category: input.category,
+        summary: cleanSummary,
+        body: cleanBody,
+        targetRole: cleanTargetRole,
+        sortOrder: cleanSortOrder,
+        isPublished: Boolean(input.isPublished),
+      };
+      if (editingId) {
+        const res = await apiRequest<{ guide: GuideDto }>(`/guides/${encodeURIComponent(editingId)}`, {
+          method: 'PATCH',
+          token,
+          body: payload,
+        });
+        return res.guide;
+      }
+      const res = await apiRequest<{ guide: GuideDto }>('/guides', {
+        method: 'POST',
+        token,
+        body: payload,
+      });
+      return res.guide;
+    }
+    handleFirestoreError(err, OperationType.WRITE, `guides/${guideId}`, auth);
+  }
+}
+
+export async function deleteGuideFromFirestore(id: string): Promise<void> {
+  const fbUser = auth.currentUser;
+  const path = `guides/${id}`;
+  try {
+    await deleteDoc(doc(db, 'guides', id));
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (code === 'permission-denied' && fbUser) {
+      const token = await fbUser.getIdToken();
+      await apiRequest(`/guides/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        token,
+      });
+      return;
+    }
+    handleFirestoreError(err, OperationType.DELETE, path, auth);
+  }
+}
+
+// ==========================================
 // GALLERY ASSETS
 // ==========================================
 
@@ -1619,6 +1800,45 @@ export async function seedInitialFirestoreIfEmpty(fbUser: FirebaseUser): Promise
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      await setDoc(doc(db, 'pages', 'page_guide_editorial'), {
+        authorId: fbUser.uid,
+        authorName: fbUser.displayName || 'Redaksi Haze',
+        title: 'Panduan Redaksi & Tata Kelola Sistem',
+        slug: 'panduan-redaksi',
+        metaDescription: 'Dokumentasi ringkas penggunaan CMS, keamanan RBAC, serta skema database Haze Editorial.',
+        body: '<h2>Pusat Panduan Haze Editorial</h2><p>Buka menu <strong>Developer → Panduan &amp; SQL</strong> di panel admin untuk membaca panduan lengkap, menjelajahi struktur field database, dan menyalin skrip <code>seed.sql</code>.</p>',
+        template: 'editorial_info',
+        showInMenu: true,
+        status: 'published',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    try {
+      const guidesSnap = await getDocs(collection(db, 'guides'));
+      if (guidesSnap.empty) {
+        await Promise.all(
+          DEFAULT_GUIDES.map((g) =>
+            setDoc(doc(db, 'guides', g.id), {
+              authorId: fbUser.uid,
+              authorName: g.authorName || fbUser.displayName || 'Redaksi Haze',
+              slug: g.slug,
+              title: g.title,
+              category: g.category,
+              summary: g.summary,
+              body: g.body,
+              targetRole: g.targetRole,
+              sortOrder: g.sortOrder,
+              isPublished: g.isPublished,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            }),
+          ),
+        );
+      }
+    } catch {
+      // Non-fatal if /guides rules are not deployed in Firebase Console yet
     }
 
     const articlesSnap = await getDocs(collection(db, 'articles'));

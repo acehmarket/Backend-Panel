@@ -4,6 +4,8 @@ import { SafeArticleBody } from '../components/SafeArticleBody';
 import { WysiwygEditor } from '../components/WysiwygEditor';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/apiClient';
+import { compressImageBeforeUpload } from '../lib/imageCompressor';
+import { formatBytes } from '../lib/imageCompressionUtils';
 import {
   addGalleryItemToFirestore,
   deleteStaticPageFromFirestore,
@@ -112,8 +114,8 @@ export function StaticPagesPage() {
       setError('Masuk dengan Firebase Auth diperlukan untuk mengunggah gambar.');
       return null;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setError('Ukuran gambar maksimal 5 MB.');
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Ukuran gambar sumber maksimal 10 MB.');
       return null;
     }
     const bearerToken = await getAuthBearerToken();
@@ -121,30 +123,32 @@ export function StaticPagesPage() {
       setError('Token autentikasi tidak tersedia.');
       return null;
     }
-    const dataBase64 = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () =>
-        typeof reader.result === 'string'
-          ? resolve(reader.result)
-          : reject(new Error('Gagal membaca file.'));
-      reader.onerror = () => reject(new Error('Gagal membaca file.'));
-      reader.readAsDataURL(file);
-    });
+    const compressed = await compressImageBeforeUpload(file);
+    if (compressed.blob.size > 5 * 1024 * 1024) {
+      setError('Ukuran gambar setelah kompresi maksimal 5 MB.');
+      return null;
+    }
     const res = await apiRequest<{ url: string }>('/uploads/feature-image', {
       method: 'POST',
       token: bearerToken,
       body: {
-        filename: file.name,
-        mimeType: file.type,
-        dataBase64,
+        filename: compressed.filename,
+        mimeType: compressed.mimeType,
+        dataBase64: compressed.dataBase64,
+        compression: compressed.stats,
       },
     });
     if (firebaseUser.emailVerified) {
       await addGalleryItemToFirestore({
-        title: file.name.replace(/\.[^.]+$/, '') || 'Media Halaman Statis',
+        title: compressed.filename.replace(/\.[^.]+$/, '') || 'Media Halaman Statis',
         category: 'Editorial',
         imageUrl: res.url,
       }).catch(() => undefined);
+    }
+    if (compressed.stats.wasCompressed) {
+      setNotice(
+        `Gambar halaman dikompres otomatis (${formatBytes(compressed.stats.originalBytes)} → ${formatBytes(compressed.stats.compressedBytes)}, hemat ${compressed.stats.savedPercent}%).`,
+      );
     }
     return res.url;
   }

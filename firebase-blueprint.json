@@ -83,6 +83,15 @@
           "maxLength": 512,
           "description": "AES-256-GCM encrypted national/press credential payload."
         },
+        "encryptionAlgo": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Symmetric cipher identifier (e.g. AES-256-GCM)."
+        },
+        "keyVersion": {
+          "type": "number",
+          "description": "Key rotation version number."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -183,6 +192,20 @@
           "type": "array",
           "description": "Bounded list of editorial topic tags (max 10)."
         },
+        "seoTitle": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Custom SEO meta title."
+        },
+        "seoDescription": {
+          "type": "string",
+          "maxLength": 320,
+          "description": "Custom SEO meta description."
+        },
+        "isFeatured": {
+          "type": "boolean",
+          "description": "Whether the article is pinned as featured story."
+        },
         "status": {
           "type": "string",
           "enum": ["draft", "review", "published", "archived"],
@@ -236,6 +259,21 @@
           "type": "string",
           "maxLength": 300,
           "description": "Asset URL."
+        },
+        "altText": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Accessibility alt text."
+        },
+        "dimensions": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Image resolution string."
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "MIME media type."
         },
         "createdAt": {
           "type": "string",
@@ -341,6 +379,8 @@
         "targetUrl": { "type": "string", "maxLength": 500 },
         "altText": { "type": "string", "maxLength": 140 },
         "sponsorLabel": { "type": "string", "maxLength": 40 },
+        "impressionsCount": { "type": "number" },
+        "clicksCount": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -354,6 +394,8 @@
         "name": { "type": "string", "minLength": 2, "maxLength": 80 },
         "slug": { "type": "string", "minLength": 2, "maxLength": 100, "pattern": "^[a-z0-9\\-]+$" },
         "description": { "type": "string", "maxLength": 240 },
+        "colorHex": { "type": "string", "maxLength": 16, "pattern": "^#[0-9a-fA-F]{3,8}$" },
+        "sortOrder": { "type": "number" },
         "isActive": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -373,11 +415,32 @@
         "body": { "type": "string", "minLength": 10, "maxLength": 30000 },
         "template": { "type": "string", "enum": ["standard", "editorial_info", "legal"] },
         "showInMenu": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
         "status": { "type": "string", "enum": ["draft", "published"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["authorId", "authorName", "title", "slug", "body", "template", "showInMenu", "status", "createdAt", "updatedAt"]
+    },
+    "Guide": {
+      "title": "Guide",
+      "description": "Operational and database documentation guide article displayed on the Panduan page.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 120, "pattern": "^[a-z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["editorial", "database", "security", "seo_ads", "api"] },
+        "summary": { "type": "string", "maxLength": 320 },
+        "body": { "type": "string", "minLength": 10, "maxLength": 30000 },
+        "targetRole": { "type": "string", "maxLength": 60 },
+        "sortOrder": { "type": "number" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "slug", "title", "category", "body", "targetRole", "sortOrder", "isPublished", "createdAt", "updatedAt"]
     },
     "SiteGeneralProfile": {
       "title": "SiteGeneralProfile",
@@ -451,6 +514,10 @@
     "/pages/{pageId}": {
       "schema": { "$ref": "#/entities/StaticPage" },
       "description": "Static editorial and informational pages."
+    },
+    "/guides/{guideId}": {
+      "schema": { "$ref": "#/entities/Guide" },
+      "description": "Editorial, security, and database guide documents."
     },
     "/gallery/{assetId}": {
       "schema": { "$ref": "#/entities/GalleryAsset" },

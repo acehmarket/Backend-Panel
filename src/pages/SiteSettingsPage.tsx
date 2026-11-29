@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/apiClient';
+import { compressImageBeforeUpload } from '../lib/imageCompressor';
+import { formatBytes } from '../lib/imageCompressionUtils';
 import {
   addGalleryItemToFirestore,
   fetchCategoriesFromFirestore,
@@ -69,21 +71,6 @@ const SOCIAL_PLATFORMS = [
   'Threads',
   'Telegram',
 ];
-
-function readFileAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result);
-      } else {
-        reject(new Error('Gagal membaca file gambar.'));
-      }
-    };
-    reader.onerror = () => reject(new Error('Gagal membaca file gambar dari perangkat.'));
-    reader.readAsDataURL(file);
-  });
-}
 
 export function SiteSettingsPage({ onNavigate }: SiteSettingsPageProps) {
   const {
@@ -149,8 +136,8 @@ export function SiteSettingsPage({ onNavigate }: SiteSettingsPageProps) {
       setError('Masuk dengan Firebase Auth diperlukan untuk mengunggah logo atau icon.');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setError('Ukuran gambar maksimal 5 MB.');
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Ukuran gambar sumber maksimal 10 MB.');
       return;
     }
     const bearerToken = await getAuthBearerToken();
@@ -163,19 +150,27 @@ export function SiteSettingsPage({ onNavigate }: SiteSettingsPageProps) {
     setNotice('');
     setUploadingAsset(kind);
     try {
-      const dataBase64 = await readFileAsBase64(file);
+      const compressed = await compressImageBeforeUpload(file, {
+        maxWidth: kind === 'icon' ? 256 : 800,
+        maxHeight: kind === 'icon' ? 256 : 400,
+      });
+      if (compressed.blob.size > 5 * 1024 * 1024) {
+        setError('Ukuran gambar setelah kompresi maksimal 5 MB.');
+        return;
+      }
       const res = await apiRequest<{ url: string; item: GalleryItemDto }>('/uploads/feature-image', {
         method: 'POST',
         token: bearerToken,
         body: {
-          filename: `${kind}-${file.name}`,
-          mimeType: file.type,
-          dataBase64,
+          filename: `${kind}-${compressed.filename}`,
+          mimeType: compressed.mimeType,
+          dataBase64: compressed.dataBase64,
+          compression: compressed.stats,
         },
       });
       if (firebaseUser.emailVerified) {
         const firestoreItem = await addGalleryItemToFirestore({
-          title: `${kind.toUpperCase()} - ${file.name}`,
+          title: `${kind.toUpperCase()} - ${compressed.filename}`,
           category: 'Editorial',
           imageUrl: res.url,
         }).catch(() => res.item);
@@ -186,10 +181,13 @@ export function SiteSettingsPage({ onNavigate }: SiteSettingsPageProps) {
       setBranding((prev) =>
         kind === 'logo' ? { ...prev, logoUrl: res.url } : { ...prev, iconUrl: res.url },
       );
+      const compInfo = compressed.stats.wasCompressed
+        ? ` (${formatBytes(compressed.stats.originalBytes)} → ${formatBytes(compressed.stats.compressedBytes)}, hemat ${compressed.stats.savedPercent}%)`
+        : '';
       setNotice(
         kind === 'logo'
-          ? 'Logo media berhasil diunggah.'
-          : 'Icon / Favicon media berhasil diunggah.',
+          ? `Logo media berhasil dikompres & diunggah${compInfo}.`
+          : `Icon / Favicon media berhasil dikompres & diunggah${compInfo}.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengunggah gambar.');

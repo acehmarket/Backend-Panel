@@ -19,9 +19,12 @@ import {
   seedInitialFirestoreIfEmpty,
   subscribeNotificationsFromFirestore,
 } from '../lib/firestoreStore';
+import { clearBrowserCaches, clearSystemCachesOnServer } from '../lib/cacheManager';
 import type {
   AdSlotDto,
+  CacheClearScope,
   ChatMessageDto,
+  ClearCacheResultDto,
   NotificationDto,
   SiteHeaderSettingsDto,
   SiteProfileSettingsDto,
@@ -51,6 +54,7 @@ interface AuthContextValue {
   siteProfile: SiteProfileSettingsDto | null;
   activeAdSlots: AdSlotDto[];
   siteConfigRevision: number;
+  cacheEpoch: number;
   authModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
   hasPermission: (perm: string) => boolean;
@@ -70,6 +74,7 @@ interface AuthContextValue {
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   refreshSiteConfig: () => Promise<void>;
+  clearAllAppCache: (scopes?: CacheClearScope[]) => Promise<ClearCacheResultDto>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
 }
@@ -117,6 +122,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [siteProfile, setSiteProfile] = useState<SiteProfileSettingsDto | null>(null);
   const [activeAdSlots, setActiveAdSlots] = useState<AdSlotDto[]>([]);
   const [siteConfigRevision, setSiteConfigRevision] = useState<number>(0);
+  const [cacheEpoch, setCacheEpoch] = useState<number>(1);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -228,6 +234,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ) {
             setArticleRevision((r) => r + 1);
           } else if (data.event === 'site:header_updated' || data.event === 'site:profile_updated' || data.event === 'ads:updated') {
+            void refreshSiteConfig();
+          } else if (data.event === 'system:cache_cleared') {
+            const info = data.payload as Partial<ClearCacheResultDto> | undefined;
+            void clearBrowserCaches(['all']);
+            setCacheEpoch((prev) => info?.cacheEpoch ?? prev + 1);
+            setArticleRevision((r) => r + 1);
             void refreshSiteConfig();
           }
         } catch (err) {
@@ -351,6 +363,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await syncSignedInUser(auth.currentUser);
   }, [syncSignedInUser]);
 
+  const clearAllAppCache = useCallback(
+    async (scopes: CacheClearScope[] = ['all']): Promise<ClearCacheResultDto> => {
+      const browserScopes = scopes.filter(
+        (s) => s === 'all' || s === 'browser_cache' || s === 'storage_cache',
+      );
+      if (browserScopes.length > 0) {
+        await clearBrowserCaches(browserScopes);
+      }
+
+      const bearer = await getAuthBearerToken();
+      let serverResult: ClearCacheResultDto = {
+        clearedScopes: scopes,
+        clearedEntries: 0,
+        cacheEpoch: cacheEpoch + 1,
+        clearedAt: new Date().toISOString(),
+        clearedBy: user?.name || 'Browser Local',
+      };
+
+      const needsServerClear = scopes.some(
+        (s) => s === 'all' || s === 'api_cache' || s === 'sql_cache',
+      );
+      if (needsServerClear && bearer) {
+        serverResult = await clearSystemCachesOnServer(bearer, scopes);
+      }
+
+      setCacheEpoch(serverResult.cacheEpoch);
+      setArticleRevision((r) => r + 1);
+      await refreshSiteConfig();
+      return serverResult;
+    },
+    [cacheEpoch, getAuthBearerToken, refreshSiteConfig, user?.name],
+  );
+
   const markNotificationRead = useCallback(async (id: string) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
     await markNotificationReadInFirestore(id).catch(() => undefined);
@@ -391,6 +436,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       siteProfile,
       activeAdSlots,
       siteConfigRevision,
+      cacheEpoch,
       authModalOpen,
       setAuthModalOpen,
       hasPermission,
@@ -403,6 +449,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       logout,
       refreshUser,
       refreshSiteConfig,
+      clearAllAppCache,
       markNotificationRead,
       markAllNotificationsRead,
     }),
@@ -421,6 +468,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       siteProfile,
       activeAdSlots,
       siteConfigRevision,
+      cacheEpoch,
       authModalOpen,
       hasPermission,
       login,
@@ -432,6 +480,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       logout,
       refreshUser,
       refreshSiteConfig,
+      clearAllAppCache,
       markNotificationRead,
       markAllNotificationsRead,
     ],

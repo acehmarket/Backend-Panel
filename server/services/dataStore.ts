@@ -72,6 +72,9 @@ export interface ArticleRecord {
   body: string;
   coverImage: string;
   tags: string[];
+  seoTitle?: string;
+  seoDescription?: string;
+  isFeatured?: boolean;
   authorId: string;
   authorName: string;
   status: 'draft' | 'review' | 'published' | 'archived';
@@ -87,6 +90,8 @@ export interface CategoryRecord {
   name: string;
   slug: string;
   description: string;
+  colorHex?: string;
+  sortOrder?: number;
   isActive: boolean;
   articlesCount?: number;
   createdAt: string;
@@ -101,12 +106,29 @@ export interface StaticPageRecord {
   body: string;
   template: 'standard' | 'editorial_info' | 'legal';
   showInMenu: boolean;
+  sortOrder?: number;
   status: 'draft' | 'published';
   authorId: string;
   authorName: string;
   createdAt: string;
   updatedAt: string;
   publishedAt: string | null;
+}
+
+export interface GuideRecord {
+  id: string;
+  slug: string;
+  title: string;
+  category: 'editorial' | 'database' | 'security' | 'seo_ads' | 'api';
+  summary: string;
+  body: string;
+  targetRole: string;
+  sortOrder: number;
+  isPublished: boolean;
+  authorId: string;
+  authorName: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ChatMessageRecord {
@@ -137,9 +159,11 @@ export interface GalleryItemRecord {
   title: string;
   category: 'Editorial' | 'Newsroom' | 'Portraits' | 'Events';
   imageUrl: string;
+  altText?: string;
   ownerId: string;
   ownerName: string;
   dimensions: string;
+  mimeType?: string;
   createdAt: string;
 }
 
@@ -160,6 +184,7 @@ interface StoreState {
   articles: ArticleRecord[];
   categories: CategoryRecord[];
   pages: StaticPageRecord[];
+  guides: GuideRecord[];
   chatMessages: ChatMessageRecord[];
   mailMessages: MailMessageRecord[];
   gallery: GalleryItemRecord[];
@@ -660,6 +685,100 @@ function createInitialState(): StoreState {
       updatedAt: now,
       publishedAt: now,
     },
+    {
+      id: 'page_guide_editorial',
+      title: 'Panduan Operasional & Database Redaksi',
+      slug: 'panduan-redaksi',
+      metaDescription: 'Dokumentasi alur penulisan berita, manajemen rubrik, enkripsi PII, serta struktur field database.',
+      body: '<h2>Panduan Cepat Redaksi</h2><p>Gunakan menu Editor untuk menulis naskah, Table Builder untuk membuat tabel data responsif, serta halaman Panduan &amp; SQL untuk melihat kamus field database dan skrip seed SQL.</p>',
+      template: 'editorial_info',
+      showInMenu: true,
+      sortOrder: 3,
+      status: 'published',
+      authorId: 'usr_nadia',
+      authorName: 'Nadia Kusuma',
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: now,
+    },
+  ];
+
+  const guides: GuideRecord[] = [
+    {
+      id: 'guide_editorial_workflow',
+      slug: 'alur-kerja-penulisan-dan-penerbitan',
+      title: 'Alur Kerja Penulisan, Review, dan Penerbitan Berita',
+      category: 'editorial',
+      summary: 'Panduan langkah demi langkah dari pembuatan draf, pemilihan rubrik & slug, penyisipan tabel, hingga status published.',
+      body: '<h3>1. Membuat &amp; Mengelola Draf</h3><p>Buka menu <strong>Newsroom Apps → Editor</strong>, isi judul berita, pilih rubrik aktif, tambahkan maksimal 10 tag topik, lalu tulis naskah menggunakan editor WYSIWYG. Kontributor menyimpan naskah dengan status <code>draft</code> atau <code>review</code>.</p><h3>2. Pemeriksaan &amp; Penerbitan</h3><p>Managing Editor atau Senior Journalist meninjau naskah, melengkapi gambar sampul dari Galeri, lalu menekan tombol <strong>Terbitkan</strong>. Setiap pembaruan status memicu notifikasi real-time ke ruang redaksi.</p>',
+      targetRole: 'all',
+      sortOrder: 1,
+      isPublished: true,
+      authorId: 'usr_nadia',
+      authorName: 'Nadia Kusuma',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'guide_database_schema',
+      slug: 'struktur-database-dan-seed-sql',
+      title: 'Struktur Field Database, Firestore Blueprint & Seed SQL',
+      category: 'database',
+      summary: 'Penjelasan pemetaan 15 entitas database antara Cloud Firestore dan skema SQL relasional lengkap dengan skrip seed idempoten.',
+      body: '<h3>Sinkronisasi Firestore &amp; SQL</h3><p>Seluruh entitas aplikasi didefinisikan secara konsisten pada <code>firebase-blueprint.json</code>, divalidasi oleh <code>firestore.rules</code>, serta tersedia dalam bentuk DDL <code>database/schema.sql</code> dan data awal <code>database/seed.sql</code>.</p><ul><li><strong>Pemisahan PII:</strong> Profil publik disimpan di <code>users</code>, sedangkan data sensitif disimpan terenkripsi pada <code>user_private_pii</code> (atau subkoleksi <code>users/{uid}/private/pii</code>).</li><li><strong>Seed Idempoten:</strong> Seluruh perintah <code>INSERT</code> memakai <code>ON CONFLICT DO NOTHING</code> sehingga aman dijalankan berulang kali.</li></ul>',
+      targetRole: 'super_admin',
+      sortOrder: 2,
+      isPublished: true,
+      authorId: 'usr_nadia',
+      authorName: 'Nadia Kusuma',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'guide_rbac_pii',
+      slug: 'keamanan-rbac-dan-enkripsi-pii',
+      title: 'Keamanan RBAC & Enkripsi PII AES-256-GCM',
+      category: 'security',
+      summary: 'Cara kerja 16 permission granular, pemisahan data sensitif, dan mekanisme dekripsi khusus admin/editor terotorisasi.',
+      body: '<h3>Prinsip Zero-Trust &amp; Enkripsi</h3><p>Setiap nomor telepon, alamat domisili, dan nomor kartu pers dienkripsi dengan algoritma <strong>AES-256-GCM</strong> sebelum disimpan. Halaman Users hanya menampilkan versi tersamar (masked), dan hanya pemegang izin <code>users:decrypt_pii</code> yang dapat membuka data asli disertai pencatatan audit.</p>',
+      targetRole: 'managing_editor',
+      sortOrder: 3,
+      isPublished: true,
+      authorId: 'usr_nadia',
+      authorName: 'Nadia Kusuma',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'guide_seo_ads',
+      slug: 'optimasi-header-seo-dan-slot-iklan',
+      title: 'Konfigurasi Header SEO, Identitas Media & Slot AdSense',
+      category: 'seo_ads',
+      summary: 'Panduan memasang Google Search Console, GA4, AdSense Client ID, menu navigasi, dan slot iklan terukur.',
+      body: '<h3>Integrasi Tag &lt;head&gt; Aman</h3><p>Masuk ke <strong>Settings → Header SEO</strong> untuk memasukkan token verifikasi Google Search Console, Measurement ID Google Analytics, dan Publisher ID AdSense tanpa menyisipkan skrip berbahaya. Slot iklan dapat diatur melalui <strong>Newsroom Apps → AdSense &amp; Ads</strong>.</p>',
+      targetRole: 'managing_editor',
+      sortOrder: 4,
+      isPublished: true,
+      authorId: 'usr_nadia',
+      authorName: 'Nadia Kusuma',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'guide_api_ws',
+      slug: 'integrasi-rest-api-swagger-dan-websocket',
+      title: 'Integrasi REST API (OpenAPI 3.0) & Kanal WebSocket',
+      category: 'api',
+      summary: 'Panduan autentikasi Bearer token untuk microservice /api/v1/* dan langganan event real-time pada endpoint /ws.',
+      body: '<h3>Endpoint &amp; Autentikasi</h3><p>Seluruh endpoint API menerima token JWT internal maupun Firebase ID Token melalui header <code>Authorization: Bearer &lt;token&gt;</code>. Dokumentasi interaktif dapat diuji langsung melalui menu <strong>Developer → API Docs</strong> atau <code>/api-docs</code>.</p>',
+      targetRole: 'super_admin',
+      sortOrder: 5,
+      isPublished: true,
+      authorId: 'usr_rafael',
+      authorName: 'Rafael Santoso',
+      createdAt: now,
+      updatedAt: now,
+    },
   ];
 
   const siteProfile = createDefaultSiteProfileSettings(now);
@@ -671,6 +790,7 @@ function createInitialState(): StoreState {
     articles,
     categories,
     pages,
+    guides,
     chatMessages,
     mailMessages,
     gallery,
@@ -722,6 +842,7 @@ class EditorialDataStore {
               ? parsed.categories
               : fallback.categories,
             pages: Array.isArray(parsed.pages) ? parsed.pages : fallback.pages,
+            guides: Array.isArray(parsed.guides) && parsed.guides.length > 0 ? parsed.guides : fallback.guides,
             headerSettings: parsed.headerSettings ?? fallback.headerSettings,
             siteProfile: parsed.siteProfile ?? fallback.siteProfile,
             adSlots: Array.isArray(parsed.adSlots) ? parsed.adSlots : fallback.adSlots,
@@ -994,6 +1115,43 @@ class EditorialDataStore {
     const before = this.state.pages.length;
     this.state.pages = this.state.pages.filter((p) => p.id !== id);
     if (this.state.pages.length !== before) {
+      this.persist();
+      return true;
+    }
+    return false;
+  }
+
+  public getGuides(): GuideRecord[] {
+    return [...this.state.guides].sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  public getGuideById(id: string): GuideRecord | undefined {
+    return this.state.guides.find((g) => g.id === id);
+  }
+
+  public getGuideBySlug(slug: string): GuideRecord | undefined {
+    const normalized = slug.trim().toLowerCase();
+    return this.state.guides.find((g) => g.slug.toLowerCase() === normalized);
+  }
+
+  public addGuide(guide: GuideRecord): GuideRecord {
+    this.state.guides.push(guide);
+    this.persist();
+    return guide;
+  }
+
+  public updateGuide(id: string, updater: (prev: GuideRecord) => GuideRecord): GuideRecord | null {
+    const idx = this.state.guides.findIndex((g) => g.id === id);
+    if (idx < 0) return null;
+    this.state.guides[idx] = updater(this.state.guides[idx]);
+    this.persist();
+    return this.state.guides[idx];
+  }
+
+  public deleteGuide(id: string): boolean {
+    const before = this.state.guides.length;
+    this.state.guides = this.state.guides.filter((g) => g.id !== id);
+    if (this.state.guides.length !== before) {
       this.persist();
       return true;
     }

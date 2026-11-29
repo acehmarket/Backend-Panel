@@ -53,12 +53,14 @@ service cloud.firestore {
 
     function isValidUserPrivatePII(data) {
       return data.keys().hasAll(['ownerId', 'encryptedEmail', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'encryptedEmail', 'encryptedPhone', 'encryptedAddress', 'encryptedNationalId', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'encryptedEmail', 'encryptedPhone', 'encryptedAddress', 'encryptedNationalId', 'encryptionAlgo', 'keyVersion', 'updatedAt'])
         && isValidId(data.ownerId)
         && data.encryptedEmail is string && data.encryptedEmail.size() >= 1 && data.encryptedEmail.size() <= 512
         && (!('encryptedPhone' in data) || (data.encryptedPhone is string && data.encryptedPhone.size() <= 512))
         && (!('encryptedAddress' in data) || (data.encryptedAddress is string && data.encryptedAddress.size() <= 1024))
         && (!('encryptedNationalId' in data) || (data.encryptedNationalId is string && data.encryptedNationalId.size() <= 512))
+        && (!('encryptionAlgo' in data) || (data.encryptionAlgo is string && data.encryptionAlgo.size() <= 32))
+        && (!('keyVersion' in data) || (data.keyVersion is int && data.keyVersion >= 1 && data.keyVersion <= 1000))
         && data.updatedAt is timestamp;
     }
 
@@ -74,7 +76,7 @@ service cloud.firestore {
 
     function isValidArticle(data) {
       return data.keys().hasAll(['authorId', 'authorName', 'title', 'slug', 'category', 'body', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['authorId', 'authorName', 'title', 'slug', 'category', 'categorySlug', 'excerpt', 'body', 'coverImage', 'tags', 'status', 'views', 'readTimeMin', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'title', 'slug', 'category', 'categorySlug', 'excerpt', 'body', 'coverImage', 'tags', 'seoTitle', 'seoDescription', 'isFeatured', 'status', 'views', 'readTimeMin', 'createdAt', 'updatedAt'])
         && isValidId(data.authorId)
         && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 100
         && data.title is string && data.title.size() >= 3 && data.title.size() <= 200
@@ -85,6 +87,9 @@ service cloud.firestore {
         && data.body is string && data.body.size() >= 10 && data.body.size() <= 30000
         && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 300))
         && (!('tags' in data) || (data.tags is list && data.tags.size() <= 10 && (data.tags.size() == 0 || data.tags[0] is string)))
+        && (!('seoTitle' in data) || (data.seoTitle is string && data.seoTitle.size() <= 160))
+        && (!('seoDescription' in data) || (data.seoDescription is string && data.seoDescription.size() <= 320))
+        && (!('isFeatured' in data) || data.isFeatured is bool)
         && data.status in ['draft', 'review', 'published', 'archived']
         && (!('views' in data) || (data.views is int && data.views >= 0 && data.views <= 100000000))
         && (!('readTimeMin' in data) || (data.readTimeMin is int && data.readTimeMin >= 1 && data.readTimeMin <= 120))
@@ -94,10 +99,12 @@ service cloud.firestore {
 
     function isValidRubricCategory(data) {
       return data.keys().hasAll(['name', 'slug', 'isActive', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'slug', 'description', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'slug', 'description', 'colorHex', 'sortOrder', 'isActive', 'createdAt', 'updatedAt'])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
         && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 100 && data.slug.matches('^[a-z0-9\\-]+$')
         && (!('description' in data) || (data.description is string && data.description.size() <= 240))
+        && (!('colorHex' in data) || (data.colorHex is string && data.colorHex.size() <= 16 && data.colorHex.matches('^#[0-9a-fA-F]{3,8}$')))
+        && (!('sortOrder' in data) || (data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000))
         && data.isActive is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -105,7 +112,7 @@ service cloud.firestore {
 
     function isValidStaticPage(data) {
       return data.keys().hasAll(['authorId', 'authorName', 'title', 'slug', 'body', 'template', 'showInMenu', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['authorId', 'authorName', 'title', 'slug', 'metaDescription', 'body', 'template', 'showInMenu', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'title', 'slug', 'metaDescription', 'body', 'template', 'showInMenu', 'sortOrder', 'status', 'createdAt', 'updatedAt'])
         && isValidId(data.authorId)
         && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 100
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
@@ -114,18 +121,39 @@ service cloud.firestore {
         && data.body is string && data.body.size() >= 10 && data.body.size() <= 30000
         && data.template in ['standard', 'editorial_info', 'legal']
         && data.showInMenu is bool
+        && (!('sortOrder' in data) || (data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000))
         && data.status in ['draft', 'published']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuide(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'slug', 'title', 'category', 'body', 'targetRole', 'sortOrder', 'isPublished', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'slug', 'title', 'category', 'summary', 'body', 'targetRole', 'sortOrder', 'isPublished', 'createdAt', 'updatedAt'])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 100
+        && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 120 && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
+        && data.category in ['editorial', 'database', 'security', 'seo_ads', 'api']
+        && (!('summary' in data) || (data.summary is string && data.summary.size() <= 320))
+        && data.body is string && data.body.size() >= 10 && data.body.size() <= 30000
+        && data.targetRole is string && data.targetRole.size() >= 1 && data.targetRole.size() <= 60
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.isPublished is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidGalleryAsset(data) {
       return data.keys().hasAll(['ownerId', 'title', 'category', 'imageUrl', 'createdAt'])
-        && data.keys().hasOnly(['ownerId', 'title', 'category', 'imageUrl', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'category', 'imageUrl', 'altText', 'dimensions', 'mimeType', 'createdAt'])
         && isValidId(data.ownerId)
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
         && data.category in ['Editorial', 'Newsroom', 'Portraits', 'Events']
         && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 300
+        && (!('altText' in data) || (data.altText is string && data.altText.size() <= 160))
+        && (!('dimensions' in data) || (data.dimensions is string && data.dimensions.size() <= 40))
+        && (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 60))
         && data.createdAt is timestamp;
     }
 
@@ -178,7 +206,7 @@ service cloud.firestore {
 
     function isValidAdSlot(data) {
       return data.keys().hasAll(['name', 'formatType', 'placement', 'sizePreset', 'width', 'height', 'responsive', 'active', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'formatType', 'placement', 'sizePreset', 'width', 'height', 'responsive', 'active', 'adsenseClientId', 'adsenseSlotId', 'adsenseFormat', 'fullWidthResponsive', 'sanitizedHtmlSnippet', 'imageUrl', 'targetUrl', 'altText', 'sponsorLabel', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'formatType', 'placement', 'sizePreset', 'width', 'height', 'responsive', 'active', 'adsenseClientId', 'adsenseSlotId', 'adsenseFormat', 'fullWidthResponsive', 'sanitizedHtmlSnippet', 'imageUrl', 'targetUrl', 'altText', 'sponsorLabel', 'impressionsCount', 'clicksCount', 'createdAt', 'updatedAt'])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
         && data.formatType in ['html_size', 'manual_image']
         && data.placement in ['header_banner', 'sidebar_rect', 'in_article', 'footer_banner']
@@ -196,6 +224,8 @@ service cloud.firestore {
         && (!('targetUrl' in data) || (data.targetUrl is string && data.targetUrl.size() <= 500))
         && (!('altText' in data) || (data.altText is string && data.altText.size() <= 140))
         && (!('sponsorLabel' in data) || (data.sponsorLabel is string && data.sponsorLabel.size() <= 40))
+        && (!('impressionsCount' in data) || (data.impressionsCount is int && data.impressionsCount >= 0 && data.impressionsCount <= 1000000000))
+        && (!('clicksCount' in data) || (data.clicksCount is int && data.clicksCount >= 0 && data.clicksCount <= 1000000000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -276,7 +306,7 @@ service cloud.firestore {
           && (
             isAdmin() ||
             (request.auth.uid == userId
-              && incoming().diff(existing()).affectedKeys().hasOnly(['encryptedEmail', 'encryptedPhone', 'encryptedAddress', 'encryptedNationalId', 'updatedAt']))
+              && incoming().diff(existing()).affectedKeys().hasOnly(['encryptedEmail', 'encryptedPhone', 'encryptedAddress', 'encryptedNationalId', 'encryptionAlgo', 'keyVersion', 'updatedAt']))
           );
         allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
       }
@@ -312,7 +342,7 @@ service cloud.firestore {
           isAdmin() ||
           (existing().status != 'archived'
             && existing().authorId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'slug', 'category', 'categorySlug', 'excerpt', 'body', 'coverImage', 'tags', 'status', 'views', 'readTimeMin', 'updatedAt']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'slug', 'category', 'categorySlug', 'excerpt', 'body', 'coverImage', 'tags', 'seoTitle', 'seoDescription', 'isFeatured', 'status', 'views', 'readTimeMin', 'updatedAt']))
         );
       allow delete: if isValidId(articleId) && isEmailVerified() && (existing().authorId == request.auth.uid || isAdmin());
     }
@@ -331,7 +361,7 @@ service cloud.firestore {
         && isValidRubricCategory(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'description', 'isActive', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'description', 'colorHex', 'sortOrder', 'isActive', 'updatedAt']);
       allow delete: if isValidId(categoryId) && isAdmin();
     }
 
@@ -354,9 +384,29 @@ service cloud.firestore {
         && (
           isAdmin() ||
           (existing().authorId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'slug', 'metaDescription', 'body', 'template', 'showInMenu', 'status', 'updatedAt']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'slug', 'metaDescription', 'body', 'template', 'showInMenu', 'sortOrder', 'status', 'updatedAt']))
         );
       allow delete: if isValidId(pageId) && isEmailVerified() && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // Operational & Database Guides (Laman Panduan)
+    match /guides/{guideId} {
+      allow get: if isValidId(guideId) && (resource.data.isPublished == true || (isEmailVerified() && (resource.data.authorId == request.auth.uid || isAdmin())));
+      allow list: if resource.data.isPublished == true || (isEmailVerified() && (resource.data.authorId == request.auth.uid || isAdminEmail()));
+      allow create: if isValidId(guideId)
+        && isAdmin()
+        && isValidGuide(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(guideId)
+        && isAdmin()
+        && isValidGuide(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['slug', 'title', 'category', 'summary', 'body', 'targetRole', 'sortOrder', 'isPublished', 'updatedAt']);
+      allow delete: if isValidId(guideId) && isAdmin();
     }
 
     // Editorial Gallery Assets

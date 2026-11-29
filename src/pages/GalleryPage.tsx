@@ -1,17 +1,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Copy, Plus, Trash2, X } from 'lucide-react';
+import { Check, Copy, Plus, Trash2, Upload, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../lib/apiClient';
+import { compressImageBeforeUpload } from '../lib/imageCompressor';
+import { formatBytes } from '../lib/imageCompressionUtils';
 import {
   addGalleryItemToFirestore,
   deleteGalleryItemFromFirestore,
   fetchGalleryFromFirestore,
 } from '../lib/firestoreStore';
-import type { GalleryItemDto } from '../types/editorial';
+import type { GalleryItemDto, ImageCompressionStats } from '../types/editorial';
 
 const GALLERY_CATEGORIES = ['All', 'Editorial', 'Newsroom', 'Portraits', 'Events'] as const;
 
 export function GalleryPage() {
-  const { firebaseUser, setAuthModalOpen } = useAuth();
+  const { firebaseUser, setAuthModalOpen, getAuthBearerToken } = useAuth();
   const [items, setItems] = useState<GalleryItemDto[]>([]);
   const [filter, setFilter] = useState<string>('All');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -20,6 +23,8 @@ export function GalleryPage() {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<GalleryItemDto['category']>('Editorial');
   const [imageUrl, setImageUrl] = useState('');
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [compressionNotice, setCompressionNotice] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -48,6 +53,53 @@ export function GalleryPage() {
     }
   }
 
+  async function handleDirectFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!firebaseUser) {
+      setAuthModalOpen(true);
+      return;
+    }
+    const bearerToken = await getAuthBearerToken();
+    if (!bearerToken) {
+      setError('Token Firebase Auth tidak tersedia.');
+      return;
+    }
+    setError('');
+    setCompressionNotice('');
+    setUploadingFile(true);
+    try {
+      const compressed = await compressImageBeforeUpload(file);
+      const res = await apiRequest<{ url: string; compression?: ImageCompressionStats }>(
+        '/uploads/feature-image',
+        {
+          method: 'POST',
+          token: bearerToken,
+          body: {
+            filename: compressed.filename,
+            mimeType: compressed.mimeType,
+            dataBase64: compressed.dataBase64,
+            compression: compressed.stats,
+          },
+        },
+      );
+      setImageUrl(res.url);
+      if (!title.trim()) {
+        setTitle(compressed.filename.replace(/\.[^.]+$/, ''));
+      }
+      setCompressionNotice(
+        compressed.stats.wasCompressed
+          ? `Dikompres otomatis: ${formatBytes(compressed.stats.originalBytes)} → ${formatBytes(compressed.stats.compressedBytes)} (hemat ${compressed.stats.savedPercent}%)`
+          : `Ukuran sudah optimal (${formatBytes(compressed.stats.compressedBytes)}).`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengompres/mengunggah gambar.');
+    } finally {
+      setUploadingFile(false);
+    }
+  }
+
   async function handleAddAsset(e: React.FormEvent) {
     e.preventDefault();
     if (!firebaseUser) {
@@ -62,6 +114,7 @@ export function GalleryPage() {
       setAddOpen(false);
       setTitle('');
       setImageUrl('');
+      setCompressionNotice('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menambahkan aset ke Firestore.');
     } finally {
@@ -246,18 +299,41 @@ export function GalleryPage() {
                 </select>
               </div>
               <div>
-                <label htmlFor="g-url" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  URL Gambar (HTTPS atau /src/assets/...)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="g-url" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Unggah File (Kompres Otomatis) atau URL Gambar
+                  </label>
+                  <div>
+                    <input
+                      id="g-file-upload"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={(e) => void handleDirectFileUpload(e)}
+                      className="sr-only"
+                    />
+                    <label
+                      htmlFor="g-file-upload"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+                    >
+                      <Upload className="w-3 h-3" />
+                      <span>{uploadingFile ? 'Mengompres...' : 'Pilih & Kompres'}</span>
+                    </label>
+                  </div>
+                </div>
                 <input
                   id="g-url"
                   type="text"
                   required
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
-                  placeholder="/src/assets/images/gallery_newsroom_desk_1795834434436.jpg"
+                  placeholder="/uploads/... atau /src/assets/images/..."
                   className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                 />
+                {compressionNotice && (
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-1">
+                    {compressionNotice}
+                  </p>
+                )}
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button

@@ -14,7 +14,9 @@ export type RoutePath =
   | '/settings/password'
   | '/settings/header'
   | '/settings/general'
+  | '/settings/cache'
   | '/profile/gallery'
+  | '/guide'
   | '/docs';
 
 export interface UserDto {
@@ -63,6 +65,8 @@ export interface CategoryDto {
   name: string;
   slug: string;
   description: string;
+  colorHex?: string;
+  sortOrder?: number;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -76,12 +80,31 @@ export interface StaticPageDto {
   body: string;
   template: 'standard' | 'editorial_info' | 'legal';
   showInMenu: boolean;
+  sortOrder?: number;
   status: 'draft' | 'published';
   authorId: string;
   authorName: string;
   createdAt: string;
   updatedAt: string;
   publishedAt: string | null;
+}
+
+export type GuideCategory = 'editorial' | 'database' | 'security' | 'seo_ads' | 'api';
+
+export interface GuideDto {
+  id: string;
+  slug: string;
+  title: string;
+  category: GuideCategory;
+  summary: string;
+  body: string;
+  targetRole: string;
+  sortOrder: number;
+  isPublished: boolean;
+  authorId: string;
+  authorName: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ArticleDto {
@@ -94,6 +117,9 @@ export interface ArticleDto {
   body: string;
   coverImage: string;
   tags: string[];
+  seoTitle?: string;
+  seoDescription?: string;
+  isFeatured?: boolean;
   authorId: string;
   authorName: string;
   status: 'draft' | 'review' | 'published' | 'archived';
@@ -132,9 +158,11 @@ export interface GalleryItemDto {
   title: string;
   category: 'Editorial' | 'Newsroom' | 'Portraits' | 'Events';
   imageUrl: string;
+  altText?: string;
   ownerId: string;
   ownerName: string;
   dimensions: string;
+  mimeType?: string;
   createdAt: string;
 }
 
@@ -269,7 +297,82 @@ export interface AdSlotDto {
   targetUrl: string;
   altText: string;
   sponsorLabel: string;
+  impressionsCount?: number;
+  clicksCount?: number;
   createdAt: string;
   updatedAt: string;
 }
 
+export interface DatabaseFieldDef {
+  name: string;
+  sqlType: string;
+  firestoreType: string;
+  required: boolean;
+  key?: 'PK' | 'FK' | 'UNIQUE' | 'ENCRYPTED';
+  description: string;
+}
+
+export interface DatabaseTableDef {
+  tableName: string;
+  firestoreCollection: string;
+  title: string;
+  description: string;
+  fields: DatabaseFieldDef[];
+}
+
+export type ImageOutputFormat = 'image/webp' | 'image/jpeg' | 'original';
+
+export interface ImageCompressionSettings {
+  enabled: boolean;
+  maxWidth: number;
+  maxHeight: number;
+  quality: number;
+  outputFormat: ImageOutputFormat;
+  minBytesToCompress: number;
+}
+
+export interface ImageCompressionStats {
+  originalBytes: number;
+  compressedBytes: number;
+  savedBytes: number;
+  savedPercent: number;
+  originalWidth: number;
+  originalHeight: number;
+  width: number;
+  height: number;
+  originalMimeType: string;
+  outputMimeType: string;
+  wasCompressed: boolean;
+  skipReason?: string;
+}
+
+export type CacheClearScope = 'all' | 'api_cache' | 'sql_cache' | 'browser_cache' | 'storage_cache';
+
+export interface CacheBucketSummary {
+  bucket: string;
+  entries: number;
+  estimatedBytes: number;
+  hits: number;
+  misses: number;
+}
+
+export interface CacheStatsDto {
+  cacheEpoch: number;
+  lastClearedAt: string | null;
+  lastClearedBy: string | null;
+  totalEntries: number;
+  totalEstimatedBytes: number;
+  buckets: CacheBucketSummary[];
+  uploads: {
+    fileCount: number;
+    totalBytes: number;
+  };
+}
+
+export interface ClearCacheResultDto {
+  clearedScopes: string[];
+  clearedEntries: number;
+  cacheEpoch: number;
+  clearedAt: string;
+  clearedBy: string;
+}

@@ -39,6 +39,7 @@ import {
 } from './server/services/editorialContentService.ts';
 import { parseAndValidateSiteProfile } from './server/services/siteProfileService.ts';
 import { verifyFirebaseIdToken } from './server/services/firebaseTokenVerifier.ts';
+import { cacheService } from './server/services/cacheService.ts';
 
 dotenv.config();
 
@@ -57,6 +58,7 @@ app.use(
   (_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.setHeader('X-Cache-Epoch', String(cacheService.getEpoch()));
     next();
   },
   express.static(UPLOADS_DIR, { dotfiles: 'deny', fallthrough: false }),
@@ -679,6 +681,7 @@ app.post('/api/v1/articles', requireAuth, requirePermission('articles:write'), (
     publishedAt: finalStatus === 'published' ? now : null,
   });
 
+  cacheService.invalidateBucket('analytics');
   broadcastWs('article:updated', article);
   emitNotification(
     'article',
@@ -759,6 +762,7 @@ app.patch('/api/v1/articles/:id', requireAuth, requirePermission('articles:write
   }));
 
   if (updated) {
+    cacheService.invalidateBucket('analytics');
     broadcastWs('article:updated', updated);
     emitNotification(
       'article',
@@ -777,7 +781,7 @@ app.post(
   requireAuth,
   requirePermission('articles:write'),
   (req: AuthenticatedRequest, res) => {
-    const { filename, mimeType, dataBase64 } = req.body ?? {};
+    const { filename, mimeType, dataBase64, compression } = req.body ?? {};
     if (typeof dataBase64 !== 'string' || !dataBase64.trim()) {
       res.status(400).json({ error: 'Payload gambar base64 wajib diisi.' });
       return;
@@ -804,6 +808,26 @@ app.post(
     const rawName = typeof filename === 'string' && filename.trim() ? filename.trim() : 'Feature Image';
     const cleanTitle = path.basename(rawName, path.extname(rawName)).slice(0, 80) || 'Feature Image';
 
+    const compObj =
+      typeof compression === 'object' && compression !== null
+        ? (compression as Record<string, unknown>)
+        : null;
+    const imgWidth = typeof compObj?.width === 'number' && compObj.width > 0 ? Math.round(compObj.width) : 0;
+    const imgHeight = typeof compObj?.height === 'number' && compObj.height > 0 ? Math.round(compObj.height) : 0;
+    const originalBytes =
+      typeof compObj?.originalBytes === 'number' && compObj.originalBytes > 0
+        ? Math.round(compObj.originalBytes)
+        : buffer.length;
+    const savedPercent =
+      typeof compObj?.savedPercent === 'number' && compObj.savedPercent >= 0
+        ? Math.min(99, Math.round(compObj.savedPercent))
+        : 0;
+    const sizeKb = Math.max(1, Math.round(buffer.length / 1024));
+    const dimensionsLabel =
+      imgWidth > 0 && imgHeight > 0
+        ? `${imgWidth} × ${imgHeight} · ${sizeKb} KB`
+        : `${sizeKb} KB`;
+
     const item = dataStore.addGalleryItem({
       id: `gal_${crypto.randomUUID().slice(0, 8)}`,
       title: cleanTitle,
@@ -811,18 +835,32 @@ app.post(
       imageUrl,
       ownerId: req.auth!.sub,
       ownerName: req.auth!.name,
-      dimensions: `${Math.max(1, Math.round(buffer.length / 1024))} KB`,
+      dimensions: dimensionsLabel,
+      mimeType: String(mimeType ?? ''),
       createdAt: new Date().toISOString(),
     });
+
+    cacheService.invalidateBucket('analytics');
 
     emitNotification(
       'article',
       'Feature Image Diunggah',
-      `${req.auth!.name} mengunggah gambar sampul "${cleanTitle}".`,
+      `${req.auth!.name} mengunggah "${cleanTitle}" (${sizeKb} KB${savedPercent > 0 ? `, hemat ${savedPercent}%` : ''}).`,
       req.auth!.name,
     );
 
-    res.status(201).json({ url: imageUrl, item });
+    res.status(201).json({
+      url: imageUrl,
+      item,
+      compression: {
+        originalBytes,
+        compressedBytes: buffer.length,
+        savedPercent,
+        width: imgWidth,
+        height: imgHeight,
+        mimeType: String(mimeType ?? ''),
+      },
+    });
   },
 );
 
@@ -833,6 +871,7 @@ app.delete('/api/v1/articles/:id', requireAuth, requirePermission('articles:dele
     res.status(404).json({ error: 'Article not found.' });
     return;
   }
+  cacheService.invalidateBucket('analytics');
   res.json({ deleted: true, id });
 });
 
@@ -1100,6 +1139,180 @@ app.delete('/api/v1/pages/:id', requireAuth, requirePermission('articles:delete'
 });
 
 // ==========================================
+// 4D. Laman Panduan & Database SQL Seed Microservice
+// ==========================================
+app.get('/api/v1/guides', (_req, res) => {
+  const cached = cacheService.get<ReturnType<typeof dataStore.getGuides>>('guides', 'all');
+  if (cached) {
+    res.setHeader('X-Cache-Status', 'HIT');
+    res.setHeader('X-Cache-Epoch', String(cacheService.getEpoch()));
+    res.json({ guides: cached });
+    return;
+  }
+  const guides = dataStore.getGuides();
+  cacheService.set('guides', 'all', guides, 60_000);
+  res.setHeader('X-Cache-Status', 'MISS');
+  res.setHeader('X-Cache-Epoch', String(cacheService.getEpoch()));
+  res.json({ guides });
+});
+
+app.post('/api/v1/guides', requireAuth, requirePermission('articles:write'), (req: AuthenticatedRequest, res) => {
+  const { title, slug, category, summary, body, targetRole, sortOrder, isPublished } = req.body ?? {};
+  if (typeof title !== 'string' || title.trim().length < 3) {
+    res.status(400).json({ error: 'Judul panduan minimal 3 karakter.' });
+    return;
+  }
+  const slugCheck = normalizeCustomSlug(typeof slug === 'string' ? slug : undefined, title.trim());
+  if (!slugCheck.valid) {
+    res.status(400).json({ error: slugCheck.error });
+    return;
+  }
+  if (dataStore.getGuideBySlug(slugCheck.slug)) {
+    res.status(409).json({ error: `Slug panduan "${slugCheck.slug}" sudah digunakan.` });
+    return;
+  }
+  const sanitizedBody = typeof body === 'string' ? sanitizeEditorialHtml(body) : '';
+  if (stripHtmlToText(sanitizedBody).length < 10) {
+    res.status(400).json({ error: 'Konten panduan minimal 10 karakter teks.' });
+    return;
+  }
+
+  const allowedCats = ['editorial', 'database', 'security', 'seo_ads', 'api'] as const;
+  const finalCategory = allowedCats.includes(category) ? category : 'editorial';
+  const now = new Date().toISOString();
+  const created = dataStore.addGuide({
+    id: `guide_${crypto.randomUUID().slice(0, 8)}`,
+    slug: slugCheck.slug,
+    title: title.trim().slice(0, 160),
+    category: finalCategory,
+    summary: typeof summary === 'string' ? summary.trim().slice(0, 320) : '',
+    body: sanitizedBody,
+    targetRole: typeof targetRole === 'string' && targetRole.trim() ? targetRole.trim().slice(0, 60) : 'all',
+    sortOrder: typeof sortOrder === 'number' && Number.isFinite(sortOrder) ? Math.max(0, Math.round(sortOrder)) : 99,
+    isPublished: typeof isPublished === 'boolean' ? isPublished : true,
+    authorId: req.auth!.sub,
+    authorName: req.auth!.name,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  cacheService.invalidateBucket('guides');
+  emitNotification(
+    'article',
+    'Panduan Baru Ditambahkan',
+    `${req.auth!.name} menambahkan panduan "${created.title}".`,
+    req.auth!.name,
+  );
+  res.status(201).json({ guide: created });
+});
+
+app.patch('/api/v1/guides/:id', requireAuth, requirePermission('articles:write'), (req: AuthenticatedRequest, res) => {
+  const id = String(req.params.id);
+  const existing = dataStore.getGuideById(id);
+  if (!existing) {
+    res.status(404).json({ error: 'Panduan tidak ditemukan.' });
+    return;
+  }
+
+  const { title, slug, category, summary, body, targetRole, sortOrder, isPublished } = req.body ?? {};
+  const nextTitle = typeof title === 'string' && title.trim().length >= 3 ? title.trim().slice(0, 160) : existing.title;
+  const slugSource = typeof slug === 'string' && slug.trim() ? slug : existing.slug;
+  const slugCheck = normalizeCustomSlug(slugSource, nextTitle);
+  if (!slugCheck.valid) {
+    res.status(400).json({ error: slugCheck.error });
+    return;
+  }
+  const dupSlug = dataStore.getGuideBySlug(slugCheck.slug);
+  if (dupSlug && dupSlug.id !== id) {
+    res.status(409).json({ error: `Slug panduan "${slugCheck.slug}" sudah digunakan.` });
+    return;
+  }
+
+  let nextBody = existing.body;
+  if (typeof body === 'string') {
+    const sanitizedBody = sanitizeEditorialHtml(body);
+    if (stripHtmlToText(sanitizedBody).length < 10) {
+      res.status(400).json({ error: 'Konten panduan minimal 10 karakter teks.' });
+      return;
+    }
+    nextBody = sanitizedBody;
+  }
+
+  const allowedCats = ['editorial', 'database', 'security', 'seo_ads', 'api'] as const;
+  const nextCategory = allowedCats.includes(category) ? category : existing.category;
+
+  const updated = dataStore.updateGuide(id, (prev) => ({
+    ...prev,
+    title: nextTitle,
+    slug: slugCheck.slug,
+    category: nextCategory,
+    summary: typeof summary === 'string' ? summary.trim().slice(0, 320) : prev.summary,
+    body: nextBody,
+    targetRole: typeof targetRole === 'string' && targetRole.trim() ? targetRole.trim().slice(0, 60) : prev.targetRole,
+    sortOrder: typeof sortOrder === 'number' && Number.isFinite(sortOrder) ? Math.max(0, Math.round(sortOrder)) : prev.sortOrder,
+    isPublished: typeof isPublished === 'boolean' ? isPublished : prev.isPublished,
+    updatedAt: new Date().toISOString(),
+  }));
+
+  cacheService.invalidateBucket('guides');
+  res.json({ guide: updated });
+});
+
+app.delete('/api/v1/guides/:id', requireAuth, requirePermission('articles:delete'), (req: AuthenticatedRequest, res) => {
+  const id = String(req.params.id);
+  if (!dataStore.deleteGuide(id)) {
+    res.status(404).json({ error: 'Panduan tidak ditemukan.' });
+    return;
+  }
+  cacheService.invalidateBucket('guides');
+  res.json({ deleted: true, id });
+});
+
+app.get('/api/v1/database/schema.sql', (_req, res) => {
+  const cached = cacheService.get<string>('database_sql', 'schema.sql');
+  if (cached) {
+    res.setHeader('X-Cache-Status', 'HIT');
+    res.setHeader('X-Cache-Epoch', String(cacheService.getEpoch()));
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send(cached);
+    return;
+  }
+  const filePath = path.resolve(process.cwd(), 'database', 'schema.sql');
+  if (!fs.existsSync(filePath)) {
+    res.status(404).json({ error: 'schema.sql not found' });
+    return;
+  }
+  const content = fs.readFileSync(filePath, 'utf8');
+  cacheService.set('database_sql', 'schema.sql', content, 300_000);
+  res.setHeader('X-Cache-Status', 'MISS');
+  res.setHeader('X-Cache-Epoch', String(cacheService.getEpoch()));
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.send(content);
+});
+
+app.get('/api/v1/database/seed.sql', (_req, res) => {
+  const cached = cacheService.get<string>('database_sql', 'seed.sql');
+  if (cached) {
+    res.setHeader('X-Cache-Status', 'HIT');
+    res.setHeader('X-Cache-Epoch', String(cacheService.getEpoch()));
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send(cached);
+    return;
+  }
+  const filePath = path.resolve(process.cwd(), 'database', 'seed.sql');
+  if (!fs.existsSync(filePath)) {
+    res.status(404).json({ error: 'seed.sql not found' });
+    return;
+  }
+  const content = fs.readFileSync(filePath, 'utf8');
+  cacheService.set('database_sql', 'seed.sql', content, 300_000);
+  res.setHeader('X-Cache-Status', 'MISS');
+  res.setHeader('X-Cache-Epoch', String(cacheService.getEpoch()));
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.send(content);
+});
+
+// ==========================================
 // 5. Newsroom Chat & Mail Microservices
 // ==========================================
 app.get('/api/v1/messages', (req, res) => {
@@ -1238,7 +1451,18 @@ app.delete('/api/v1/gallery/:id', requireAuth, requirePermission('gallery:manage
 });
 
 app.get('/api/v1/analytics', (_req, res) => {
-  res.json({ analytics: dataStore.getAnalyticsSummary() });
+  const cached = cacheService.get<ReturnType<typeof dataStore.getAnalyticsSummary>>('analytics', 'summary');
+  if (cached) {
+    res.setHeader('X-Cache-Status', 'HIT');
+    res.setHeader('X-Cache-Epoch', String(cacheService.getEpoch()));
+    res.json({ analytics: cached });
+    return;
+  }
+  const analytics = dataStore.getAnalyticsSummary();
+  cacheService.set('analytics', 'summary', analytics, 30_000);
+  res.setHeader('X-Cache-Status', 'MISS');
+  res.setHeader('X-Cache-Epoch', String(cacheService.getEpoch()));
+  res.json({ analytics });
 });
 
 app.get('/api/v1/notifications', (_req, res) => {
@@ -1335,14 +1559,26 @@ app.put('/api/v1/settings/password', requireAuth, (req: AuthenticatedRequest, re
 // 7. Header SEO / Tracking & AdSense / Display Ads Microservice
 // ==========================================
 app.get('/api/v1/site-settings/public', (_req, res) => {
-  const headerSettings = dataStore.getHeaderSettings();
-  const siteProfile = dataStore.getSiteProfile();
-  const activeAds = dataStore.getAdSlots(true);
-  res.json({
-    headerSettings,
-    siteProfile,
-    adSlots: activeAds,
-  });
+  const cached = cacheService.get<{
+    headerSettings: ReturnType<typeof dataStore.getHeaderSettings>;
+    siteProfile: ReturnType<typeof dataStore.getSiteProfile>;
+    adSlots: ReturnType<typeof dataStore.getAdSlots>;
+  }>('site_config', 'public');
+  if (cached) {
+    res.setHeader('X-Cache-Status', 'HIT');
+    res.setHeader('X-Cache-Epoch', String(cacheService.getEpoch()));
+    res.json(cached);
+    return;
+  }
+  const payload = {
+    headerSettings: dataStore.getHeaderSettings(),
+    siteProfile: dataStore.getSiteProfile(),
+    adSlots: dataStore.getAdSlots(true),
+  };
+  cacheService.set('site_config', 'public', payload, 60_000);
+  res.setHeader('X-Cache-Status', 'MISS');
+  res.setHeader('X-Cache-Epoch', String(cacheService.getEpoch()));
+  res.json(payload);
 });
 
 app.get('/api/v1/site-settings/general', (_req, res) => {
@@ -1357,6 +1593,7 @@ app.put('/api/v1/site-settings/general', requireAuth, requirePermission('seo:man
   }
 
   const saved = dataStore.saveSiteProfile(parsed.value);
+  cacheService.invalidateBucket('site_config');
   broadcastWs('site:profile_updated', saved);
   emitNotification(
     'security',
@@ -1380,6 +1617,7 @@ app.put('/api/v1/site-settings/header', requireAuth, requirePermission('seo:mana
   }
 
   const saved = dataStore.saveHeaderSettings(parsed.value);
+  cacheService.invalidateBucket('site_config');
   broadcastWs('site:header_updated', saved);
   emitNotification(
     'security',
@@ -1411,6 +1649,7 @@ app.post('/api/v1/ads', requireAuth, requirePermission('ads:manage'), (req: Auth
     updatedAt: now,
   });
 
+  cacheService.invalidateBucket('site_config');
   broadcastWs('ads:updated', { action: 'created', slot: created });
   emitNotification(
     'article',
@@ -1440,6 +1679,7 @@ app.patch('/api/v1/ads/:id', requireAuth, requirePermission('ads:manage'), (req:
       updatedAt: new Date().toISOString(),
     }));
     if (toggled) {
+      cacheService.invalidateBucket('site_config');
       broadcastWs('ads:updated', { action: 'updated', slot: toggled });
     }
     res.json({ adSlot: toggled });
@@ -1477,6 +1717,7 @@ app.patch('/api/v1/ads/:id', requireAuth, requirePermission('ads:manage'), (req:
   }));
 
   if (updated) {
+    cacheService.invalidateBucket('site_config');
     broadcastWs('ads:updated', { action: 'updated', slot: updated });
     emitNotification(
       'article',
@@ -1497,6 +1738,7 @@ app.delete('/api/v1/ads/:id', requireAuth, requirePermission('ads:manage'), (req
     return;
   }
   dataStore.deleteAdSlot(id);
+  cacheService.invalidateBucket('site_config');
   broadcastWs('ads:updated', { action: 'deleted', id });
   emitNotification(
     'article',
@@ -1506,6 +1748,38 @@ app.delete('/api/v1/ads/:id', requireAuth, requirePermission('ads:manage'), (req
   );
   res.json({ deleted: true, id });
 });
+
+// ==========================================
+// 8. System Cache Management (/api/v1/system/*)
+// ==========================================
+app.get('/api/v1/system/cache-stats', (_req, res) => {
+  res.json(cacheService.getStats(UPLOADS_DIR));
+});
+
+app.post(
+  '/api/v1/system/clear-cache',
+  requireAuth,
+  requirePermission('settings:manage'),
+  (req: AuthenticatedRequest, res) => {
+    const rawScopes = (req.body as { scopes?: unknown })?.scopes;
+    const allowedScopes = new Set(['all', 'api_cache', 'sql_cache', 'browser_cache', 'storage_cache']);
+    const scopes = Array.isArray(rawScopes)
+      ? rawScopes.filter((s): s is string => typeof s === 'string' && allowedScopes.has(s))
+      : ['all'];
+
+    const result = cacheService.clearScopes(scopes.length > 0 ? scopes : ['all'], req.auth!.name);
+
+    broadcastWs('system:cache_cleared', result);
+    emitNotification(
+      'security',
+      'Cache Sistem Dibersihkan',
+      `${req.auth!.name} membersihkan cache (${result.clearedEntries} entri server dihapus, epoch #${result.cacheEpoch}).`,
+      req.auth!.name,
+    );
+
+    res.json(result);
+  },
+);
 
 async function startServer() {
   const port = Number(process.env.PORT) || 3000;
